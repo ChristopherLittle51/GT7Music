@@ -1,0 +1,16 @@
+/engine/
+/runtime/
+/profile.txt
+/playback.json
+/songs.json
+/.venv/
+/*.zip
+/*.lock
+__pycache__/
+*.pyc
+*.dll
+/.manager*
+/.apply*
+/locations.json
+/scenes.json
+*.new
