@@ -5,6 +5,11 @@ An offline music mod for Gran Turismo 7 with a settings panel inside the
 The game handles playback, its BGM sliders, track changes and notifications.
 Bring your own local music files.
 
+**Add files** reads embedded title and artist tags locally. Missing titles use
+the filename without its extension. A blank artist displays as `unknown` in
+Now Playing. Review or edit the credits before applying. Adding a file again
+keeps your edits. Original audio files are never retagged.
+
 [Download the prebuilt mod ZIP](https://github.com/ChristopherLittle51/GT7Music/raw/main/dist/GT7Music.zip)
 or [read the launcher mod contract](https://github.com/ChristopherLittle51/RyGT/blob/main/loader/MODS.md).
 

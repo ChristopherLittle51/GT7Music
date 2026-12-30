@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only
-"""Run the normal Proton launcher while servicing this mod's local Apply button."""
+"""Run the normal Proton launcher while servicing local import and Apply requests."""
 
 import json
 import re
@@ -44,9 +44,10 @@ def serve(command):
                 except ValueError:
                     token = None
                 request.unlink(missing_ok=True)
-                if isinstance(token, str) and re.fullmatch("[a-f0-9]{32}", token):
+                if isinstance(token, str) and re.fullmatch(r"(credits-)?[a-f0-9]{32}", token):
                     # The request is only a correlation ID. Never run a supplied command.
-                    task = subprocess.Popen([sys.executable, "install.py"], cwd=base)
+                    script = "credits.py" if token.startswith("credits-") else "install.py"
+                    task = subprocess.Popen([sys.executable, script], cwd=base)
             if task is not None and task.poll() is not None:
                 publish(
                     token

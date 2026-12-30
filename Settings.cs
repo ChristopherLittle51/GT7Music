@@ -51,6 +51,12 @@ namespace RyGTMod
         readonly bool wine;
         bool updating;
         string job;
+        List<Song> pending;
+        public sealed class CreditsResult
+        {
+            public string job { get; set; }
+            public List<Song> songs { get; set; }
+        }
         Process builder;
         string Key { get { return labels.Keys.ElementAt(scene.SelectedIndex); } }
         Song Current { get { return tracks.SelectedIndex < 0 ? null : songs[tracks.SelectedIndex]; } }
@@ -214,19 +220,49 @@ namespace RyGTMod
             using (var dialog=new OpenFileDialog { Multiselect=true, Filter="Music|*.mp3;*.wav;*.flac;*.ogg;*.m4a;*.opus;*.aac|All files|*.*" })
             {
                 if (dialog.ShowDialog(this)!=DialogResult.OK) return;
-                foreach (var file in dialog.FileNames)
-                {
-                    string path=file;
-                    if (wine) {
-                        if (!path.StartsWith(@"Z:\",StringComparison.OrdinalIgnoreCase))
-                            throw new InvalidDataException("On Proton select files through Z: so Linux can read them.");
-                        path=path.Substring(2).Replace('\\','/');
-                    }
-                    if (songs.Any(s=>s.path.Equals(path,wine?StringComparison.Ordinal:StringComparison.OrdinalIgnoreCase))) continue;
-                    songs.Add(new Song { path=path,title=Path.GetFileNameWithoutExtension(file),artist="",scenes=labels.Keys.ToList() });
-                }
-                Reload(songs.Count-1);
+                ImportFiles(dialog.FileNames);
             }
+        }
+
+        void ImportFiles(string[] files)
+        {
+            var known=new HashSet<string>(songs.Select(s=>s.path),wine?StringComparer.Ordinal:StringComparer.OrdinalIgnoreCase);
+            var batch=new List<Song>();
+            foreach (var file in files)
+            {
+                string path=file;
+                if (wine) {
+                    if (!path.StartsWith(@"Z:\",StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("On Proton select files through Z: so Linux can read them.");
+                    path=path.Substring(2).Replace('\\','/');
+                }
+                if (known.Add(path))
+                    batch.Add(new Song { path=path,title=Path.GetFileNameWithoutExtension(file),artist="",scenes=labels.Keys.ToList() });
+            }
+            if (batch.Count==0) { status.Text="These songs are already in the library."; return; }
+            pending=batch;
+            try { StartJob(true); }
+            catch (Exception) { CompleteImport(false); }
+        }
+
+        void CompleteImport(bool success)
+        {
+            var batch=pending;
+            pending=null;
+            int first=songs.Count, failed=0;
+            var result=success?Read<CreditsResult>(".credits-output"):null;
+            if (result!=null) File.Delete(Path.Combine(folder,".credits-output"));
+            bool valid=result!=null && result.job==job && result.songs!=null && result.songs.Count==batch.Count;
+            for (int i=0;i<batch.Count;i++)
+            {
+                var tags=valid?result.songs[i]:null;
+                if (tags==null) { failed++; continue; }
+                if (!string.IsNullOrWhiteSpace(tags.title)) batch[i].title=tags.title;
+                batch[i].artist=tags.artist??"";
+            }
+            songs.AddRange(batch);
+            Reload(first);
+            Finish(failed==0?"Added "+batch.Count+" songs. Review credits before applying.":"Could not read tags for "+failed+" files. Used filenames.");
         }
 
         void ApplyMusic()
@@ -234,28 +270,36 @@ namespace RyGTMod
             if (songs.Any(s=>string.IsNullOrWhiteSpace(s.title))) throw new InvalidDataException("Give each song a title.");
             Write("songs.json",songs);
             Write("playback.json",options);
+            StartJob(false);
+        }
+
+        void StartJob(bool importing)
+        {
+            job=(importing?"credits-":"")+Guid.NewGuid().ToString("N");
+            if (importing) Write(".credits-input",new {job=job,paths=pending.Select(s=>s.path).ToArray()});
             if (wine)
             {
                 string heartbeat=Path.Combine(folder,".manager-alive");
                 if (!File.Exists(heartbeat) || (DateTime.UtcNow-File.GetLastWriteTimeUtc(heartbeat)).TotalSeconds>10)
                     throw new InvalidOperationException("Saved. Start RyGT with with-manager.sh to apply from Proton.");
-                job=Guid.NewGuid().ToString("N");
                 Write(".apply-request",job);
             }
             else
             {
                 string local=Path.Combine(folder,@".venv\Scripts\python.exe");
-                var start=new ProcessStartInfo(File.Exists(local)?local:"py.exe",File.Exists(local)?"install.py":"-3 install.py")
+                string script=importing?"credits.py":"install.py";
+                var start=new ProcessStartInfo(File.Exists(local)?local:"py.exe",File.Exists(local)?script:"-3 "+script)
                 { WorkingDirectory=folder,UseShellExecute=false,CreateNoWindow=true };
                 builder=Process.Start(start);
             }
             foreach (Control c in editors) c.Enabled=false;
-            status.Text="Preparing music. Wait here for completion.";
+            status.Text=importing?"Reading embedded titles and artists...":"Preparing music. Wait here for completion.";
             timer.Start();
         }
 
         void Finish(string text)
         {
+            if (pending!=null) { CompleteImport(false); return; }
             timer.Stop();
             foreach (Control c in editors) c.Enabled=true;
             ShowSong();
@@ -268,7 +312,8 @@ namespace RyGTMod
             if (!wine)
             {
                 if (!builder.HasExited) return;
-                Finish(builder.ExitCode==0?ok:"Build failed. Check Python, FFmpeg and offline mode. Run Start.cmd for details.");
+                if (pending!=null) CompleteImport(builder.ExitCode==0);
+                else Finish(builder.ExitCode==0?ok:"Build failed. Check Python, FFmpeg and offline mode. Run Start.cmd for details.");
                 builder.Dispose(); builder=null;
                 return;
             }
@@ -279,7 +324,8 @@ namespace RyGTMod
                 return;
             }
             var result=File.ReadAllText(path).Substring(job.Length+1);
-            Finish(result=="OK"?ok:result);
+            if (pending!=null) CompleteImport(result=="OK");
+            else Finish(result=="OK"?ok:result);
         }
     }
 }

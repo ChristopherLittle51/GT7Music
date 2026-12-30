@@ -9,6 +9,23 @@ from pathlib import Path
 from catalog import BASE, HEADER, SCENES, pack
 
 os.chdir(BASE)
+
+# Exercise the card strings read by GT7 without changing the stored metadata.
+for metadata, expected in [
+    ({}, "unknown"),
+    ({"artist": None}, "unknown"),
+    ({"artist": ""}, "unknown"),
+    ({"artist": " \t "}, "unknown"),
+    ({"artist": "  Tést Artist  "}, "Tést Artist"),
+]:
+    song = {"file": "card.wav", "title": "Track", "scenes": ["menus"], **metadata}
+    card = pack([song])
+    _, title, artist = struct.unpack_from("<III", card, HEADER)
+    assert card[title:].split(b"\0", 1)[0] == b"Track"
+    assert card[artist:].split(b"\0", 1)[0].decode() == expected
+    assert song.get("artist") == metadata.get("artist")
+print("Now Playing title and artist fallbacks passed")
+
 with tempfile.TemporaryDirectory() as folder:
     tmp = Path(folder)
     files = []

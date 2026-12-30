@@ -2,6 +2,8 @@
 """Temporary GUI library + actual offline build, leaving the playable runtime alone."""
 
 import hashlib
+import json
+import subprocess
 import os
 import shutil
 import struct
@@ -43,6 +45,19 @@ with tempfile.TemporaryDirectory() as folder:
             out.setparams((1, 2, 44100, 0, "NONE", ""))
             out.writeframes(bytes((i + 1) * 4410))
         files.append(str(path))
+    tagged = tmp / "Tagged.ogg"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", files[0], "-metadata", "title=Tést",
+         "-metadata", "artist=Performer", str(tagged)], check=True
+    )
+    request = {"job": "test", "paths": [str(tagged), files[0], str(tmp / "missing")]}
+    (tmp / ".credits-input").write_text(json.dumps(request), encoding="utf-8")
+    subprocess.run([sys.executable, str(tmp / "credits.py")], check=True)
+    assert json.loads((tmp / ".credits-output").read_text(encoding="utf-8")) == {
+        "job": "test",
+        "songs": [{"title": "Tést", "artist": "Performer"},
+                  {"title": "Test 0", "artist": ""}, None],
+    }
     w = Library()
     w.show()
     w.import_files(files + files)

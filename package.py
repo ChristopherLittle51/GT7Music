@@ -32,6 +32,7 @@ files = [
     "build-panel.rsp",
     "with-manager.sh",
     "manager.py",
+    "credits.py",
     "README.md",
     "Start.cmd",
     "setup.cmd",

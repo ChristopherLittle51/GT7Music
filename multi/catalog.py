@@ -109,7 +109,7 @@ def inspect_song(path):
             "-select_streams",
             "a:0",
             "-show_entries",
-            "stream=codec_name:format_tags=title,artist",
+            "stream=codec_name:stream_tags=title,artist:format_tags=title,artist",
             "-of",
             "json",
             path,
@@ -118,12 +118,17 @@ def inspect_song(path):
         capture_output=True,
         text=True,
         encoding="utf-8",
+        timeout=15,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
-    if result.returncode or not json.loads(result.stdout).get("streams"):
+    info = json.loads(result.stdout) if not result.returncode else {}
+    if not info.get("streams"):
         raise ValueError(f"Cannot read audio from {path.name}")
     tags = {
         k.lower(): v.strip()
-        for k, v in json.loads(result.stdout).get("format", {}).get("tags", {}).items()
+        for source in (info.get("format", {}), info["streams"][0])
+        for k, v in source.get("tags", {}).items()
+        if v.strip()
     }
     return {
         "path": str(path),
@@ -204,7 +209,8 @@ def pack(items, prefs=None, rng=None):
                     "<III",
                     string("/APP_DATA/" + t["file"]),
                     string(t["title"]),
-                    string(t["artist"]),
+                    # GT7 hides the whole Now Playing card for an empty artist.
+                    string((t.get("artist") or "").strip() or "unknown"),
                 )
             )
     header.extend(bytes(8 * (MAX_SCENES - len(SCENES))))
